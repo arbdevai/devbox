@@ -443,14 +443,15 @@ class NativeTerminalSession(
     }
 
     fun cancelActiveProcess() {
-        sendBytes(byteArrayOf(3)) // Send Ctrl+C (0x03) ke stream PTY
-        val pid = getProcessPid() ?: return
-        sessionScope.launch(Dispatchers.IO) {
-            try {
-                val targetRootfs = ChrootManager.activeRootfs
-                ChrootManager.sendInterruptSignal(id, targetRootfs)
-            } catch (_: Exception) {}
-        }
+        // Hanya byte 0x03, persis seperti Ctrl+C fisik. Di mode cooked
+        // (bash/sleep/ping) line discipline PTY yang mengirim SIGINT ke
+        // foreground process group; di mode raw (TUI seperti Codex) byte
+        // ini dibaca aplikasi sebagai keypress sehingga ia bisa shutdown
+        // bersih dan mematikan mode terminalnya sendiri (mouse/alt-screen).
+        // JANGAN kirim SIGINT paralel (kill -2): sinyal itu balapan dengan
+        // shutdown bersih dan bisa membunuh aplikasi sebelum burst disable
+        // mode terkirim, menyisakan mouse tracking nyala di bash.
+        sendBytes(byteArrayOf(3))
     }
 
     fun runCommand(cmd: String) {

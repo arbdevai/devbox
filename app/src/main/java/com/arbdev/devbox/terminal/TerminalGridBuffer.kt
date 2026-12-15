@@ -94,8 +94,10 @@ class TerminalGridBuffer(
     @Volatile
     var isBracketedPasteMode: Boolean = false
         private set
+    @Volatile
     var isMouseTrackingEnabled: Boolean = false
         private set
+    @Volatile
     var isSgrMouseMode: Boolean = false
         private set
     var isApplicationCursorKeys: Boolean = false
@@ -103,6 +105,15 @@ class TerminalGridBuffer(
     var isSynchronizedUpdate: Boolean = false
         private set
     private var syncStartTime: Long = 0L
+
+    // State alt-screen native terakhir yang terlihat syncNativeState().
+    // Dipakai mendeteksi transisi alt -> primary di thread IO saat itu juga,
+    // tanpa menunggu isAltBufferState (Compose state, di-update di main thread).
+    private var lastNativeAltScreen: Boolean = false
+
+    // True bila chunk write() yang sedang diproses memuat OSC 777 cwd,
+    // penanda prompt shell baru dari PROMPT_COMMAND (devbox_prompt).
+    private var shellPromptSeenInWrite: Boolean = false
 
     // Protocols & Callbacks (OSC 0/1/2, OSC 52, OSC 8, OSC 777 DevBox Bridge)
     var windowTitle: String = "coder@devbox:~"
@@ -215,6 +226,8 @@ class TerminalGridBuffer(
             isApplicationCursorKeys = false
             isSynchronizedUpdate = false
             syncStartTime = 0L
+            lastNativeAltScreen = false
+            shellPromptSeenInWrite = false
             scanState = SCAN_NORMAL
             decStep = 0
             oscBuffer.setLength(0)
@@ -263,6 +276,8 @@ class TerminalGridBuffer(
         if (count <= 0) return
 
         synchronized(lock) {
+            shellPromptSeenInWrite = false
+
             // 1. Scan stream for Escape Protocols (OSC, Kitty Graphics APC, DEC 2026)
             scanEscapeSequences(bytes, offset, count)
 
@@ -286,6 +301,18 @@ class TerminalGridBuffer(
             // 3. Sync cursor, modes, and title from native engine
             syncNativeState()
 
+            // 3b. Safety net prompt shell: PROMPT_COMMAND baru saja mencetak
+            // prompt (OSC 777 cwd), jadi foreground adalah shell yang tidak
+            // memakai mouse tracking — termasuk bila alt-screen ikut nyangkut
+            // karena aplikasi dibunuh sebelum sempat mengirim ?1049l.
+            // Kalau mouse masih nyala, itu mode bocor dari aplikasi yang
+            // mati tanpa cleanup — matikan, jangan bocorkan laporan mouse
+            // ke bash. Alt-screen sendiri tidak dipaksa keluar di sini.
+            if (shellPromptSeenInWrite && isMouseTrackingEnabled) {
+                clearLeakedMouseModes()
+            }
+            shellPromptSeenInWrite = false
+
             // 4. Trigger UI redraw
             notifyUpdate()
         }
@@ -305,6 +332,17 @@ class TerminalGridBuffer(
         isApplicationCursorKeys = (modeArr[3] != 0)
 
         val alt = vterm.isAltScreen()
+        val altJustExited = lastNativeAltScreen && !alt
+        lastNativeAltScreen = alt
+
+        // Safety net mode bocor: aplikasi alt-screen baru saja keluar.
+        // Kalau mouse tracking masih nyala sesudahnya, burst disable-nya
+        // hilang (mis. aplikasi dibunuh di tengah shutdown) — paksa mati
+        // supaya tap berikutnya tidak mengirim laporan mouse ke shell.
+        if (altJustExited && isMouseTrackingEnabled) {
+            clearLeakedMouseModes()
+        }
+
         if (Looper.myLooper() == Looper.getMainLooper()) {
             if (isAltBufferState.value != alt) {
                 isAltBufferState.value = alt
@@ -316,6 +354,27 @@ class TerminalGridBuffer(
             windowTitle = vTitle
             onTitleChanged?.invoke(vTitle)
         }
+    }
+
+    /**
+     * Paksa matikan mouse tracking (+ focus reporting) yang bocor dari
+     * aplikasi yang mati tanpa cleanup. Urutan disable di-feed ke libvterm
+     * saja, BUKAN dikirim ke PTY, supaya state native dan flag Kotlin
+     * tetap sepakat tanpa menulis apa pun ke shell. Bracketed paste dan
+     * alt-screen sengaja tidak disentuh: bash sendiri memakai ?2004h.
+     * Pemanggil wajib memegang [lock] (semua jalur write/resize memegangnya).
+     */
+    private fun clearLeakedMouseModes() {
+        val disable = "\u001B[?1000l\u001B[?1002l\u001B[?1003l" +
+            "\u001B[?1006l\u001B[?1015l\u001B[?1004l"
+        val bytes = disable.toByteArray(Charsets.UTF_8)
+        vterm.feed(bytes, 0, bytes.size)
+
+        vterm.getModes(modeArr)
+        isBracketedPasteMode = (modeArr[0] != 0)
+        isMouseTrackingEnabled = (modeArr[1] != 0)
+        isSgrMouseMode = (modeArr[2] != 0)
+        isApplicationCursorKeys = (modeArr[3] != 0)
     }
 
     private fun scanEscapeSequences(bytes: ByteArray, offset: Int, count: Int) {
@@ -840,6 +899,11 @@ class TerminalGridBuffer(
                     val subArg = payload.substring(subIdx + 1)
                     when (subCmd) {
                         "cwd" -> {
+                            // OSC 777 cwd dicetak PROMPT_COMMAND (devbox_prompt)
+                            // tiap prompt shell baru — penanda foreground
+                            // kembali ke shell. Dipakai safety net mouse
+                            // bocor di write(), sesudah chunk ini di-feed.
+                            shellPromptSeenInWrite = true
                             val cleanPath = subArg.trim()
                             if (cleanPath.isNotEmpty()) {
                                 onCwdChanged?.invoke(cleanPath)
