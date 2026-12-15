@@ -141,6 +141,26 @@ class TerminalGridBuffer(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var updatePending = false
 
+    // Watchdog DEC 2026: generasi update yang ditahan vs yang sudah
+    // digambar. Flush terjadwal hanya menggambar bila generasinya belum
+    // ter-flush oleh jalur normal (penutup 'l' datang tepat waktu).
+    private var heldUpdateGeneration = 0
+    private var flushedUpdateGeneration = 0
+    private var syncFlushPending = false
+    @Volatile
+    private var destroyed = false
+    private val syncFlushRunnable = Runnable {
+        synchronized(lock) {
+            syncFlushPending = false
+            if (destroyed) return@Runnable
+            if (flushedUpdateGeneration >= heldUpdateGeneration) return@Runnable
+            // Penutup DEC 2026 tidak datang: gambar frame terakhir apa
+            // adanya daripada membeku sampai byte berikutnya tiba.
+            isSynchronizedUpdate = false
+            applyUpdateLocked()
+        }
+    }
+
     // JNI I/O Buffers (Pre-allocated, zero-allocation during rendering)
     private var rowDataBuffer = IntArray(maxCols * 4)
     private val cursorPos = IntArray(4)
@@ -214,6 +234,8 @@ class TerminalGridBuffer(
 
     fun resetForNewProcess() {
         synchronized(lock) {
+            cancelSyncFlushLocked()
+            destroyed = false
             vterm.destroy()
             vterm = NativeVTerm(rows = maxRows, cols = maxCols)
             cursorRow = 0
@@ -343,9 +365,17 @@ class TerminalGridBuffer(
             clearLeakedMouseModes()
         }
 
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            if (isAltBufferState.value != alt) {
-                isAltBufferState.value = alt
+        // State alt harus konsisten dengan native pada frame yang sama.
+        // Compose snapshot state aman ditulis dari thread IO; menunggu
+        // mainHandler.post di notifyUpdate() membuat frame pertama
+        // masuk/keluar alt-screen memakai lineCount/scroll offset basi.
+        // Deteksi transisi untuk safety net mouse tetap memakai
+        // lastNativeAltScreen di atas, jadi tepat sekali.
+        if (isAltBufferState.value != alt) {
+            isAltBufferState.value = alt
+            val count = if (alt) maxRows else getLineCount()
+            if (lineCountState.intValue != count) {
+                lineCountState.intValue = count
             }
         }
 
@@ -945,7 +975,16 @@ class TerminalGridBuffer(
 
     private fun notifyUpdate() {
         if (isSynchronizedUpdate && (System.currentTimeMillis() - syncStartTime < 60)) {
-            // Tahan rendering saat batch frame DEC Mode 2026 sedang berlangsung (anti-tearing / anti-flicker)
+            // Tahan rendering saat batch frame DEC Mode 2026 sedang
+            // berlangsung (anti-tearing / anti-flicker), tapi jadwalkan
+            // watchdog: bila penutup 'l' tidak pernah datang dan tidak
+            // ada byte lagi, frame terakhir tetap digambar ~70ms lagi
+            // alih-alih membeku sampai user mengetik.
+            heldUpdateGeneration++
+            if (!syncFlushPending && !destroyed) {
+                syncFlushPending = true
+                mainHandler.postDelayed(syncFlushRunnable, SYNC_FLUSH_DELAY_MS)
+            }
             return
         }
         if (!updatePending) {
@@ -953,18 +992,32 @@ class TerminalGridBuffer(
             mainHandler.post {
                 synchronized(lock) {
                     updatePending = false
-                    version.intValue++
-                    val alt = vterm.isAltScreen()
-                    if (isAltBufferState.value != alt) {
-                        isAltBufferState.value = alt
-                    }
-                    val count = getLineCount()
-                    if (lineCountState.intValue != count) {
-                        lineCountState.intValue = count
-                    }
+                    if (!destroyed) applyUpdateLocked()
                 }
             }
         }
+    }
+
+    /** Gambar state native terkini. Pemanggil wajib memegang [lock]. */
+    private fun applyUpdateLocked() {
+        flushedUpdateGeneration = heldUpdateGeneration
+        version.intValue++
+        val alt = vterm.isAltScreen()
+        if (isAltBufferState.value != alt) {
+            isAltBufferState.value = alt
+        }
+        val count = getLineCount()
+        if (lineCountState.intValue != count) {
+            lineCountState.intValue = count
+        }
+    }
+
+    /** Batalkan flush DEC 2026 terjadwal. Pemanggil wajib memegang [lock]. */
+    private fun cancelSyncFlushLocked() {
+        mainHandler.removeCallbacks(syncFlushRunnable)
+        syncFlushPending = false
+        heldUpdateGeneration++
+        flushedUpdateGeneration = heldUpdateGeneration
     }
 
     fun getScrollbackSize(): Int {
@@ -1189,6 +1242,8 @@ class TerminalGridBuffer(
 
     fun destroy() {
         synchronized(lock) {
+            destroyed = true
+            cancelSyncFlushLocked()
             clearImages()
             vterm.destroy()
         }
@@ -1202,6 +1257,8 @@ class TerminalGridBuffer(
         private const val SCAN_OSC_ESC = 4
         private const val SCAN_APC = 5
         private const val SCAN_APC_ESC = 6
+
+        private const val SYNC_FLUSH_DELAY_MS = 70L
 
         private const val MAX_OSC_LEN = 262144 // 256 KB buffer untuk teks besar OSC 52
         private const val MAX_APC_LEN = 1000000
