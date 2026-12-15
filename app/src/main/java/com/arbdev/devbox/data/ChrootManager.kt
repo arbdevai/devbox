@@ -1132,8 +1132,8 @@ DEVBOX_IMG_EOF
             fi
 
             # 6. Konfigurasi .bashrc modern DevBox
-            # Hanya buat jika belum ada, atau jika masih memakai template lama / template v1-v4
-            if [ ! -f "${'$'}rf/home/coder/.bashrc" ] || grep -q 'DevBox Bash Configuration' "${'$'}rf/home/coder/.bashrc" 2>/dev/null || ( grep -q 'DEVBOX | Custom Bash Environment' "${'$'}rf/home/coder/.bashrc" 2>/dev/null && ! grep -q 'Environment v5' "${'$'}rf/home/coder/.bashrc" 2>/dev/null ); then
+            # Hanya buat jika belum ada, atau jika masih memakai template lama / template v1-v5
+            if [ ! -f "${'$'}rf/home/coder/.bashrc" ] || grep -q 'DevBox Bash Configuration' "${'$'}rf/home/coder/.bashrc" 2>/dev/null || ( grep -q 'DEVBOX | Custom Bash Environment' "${'$'}rf/home/coder/.bashrc" 2>/dev/null && ! grep -q 'Environment v6' "${'$'}rf/home/coder/.bashrc" 2>/dev/null ); then
                 cat << 'BASHRC_EOF' > "${'$'}rf/home/coder/.bashrc"
 ${getBashrcContent()}
 BASHRC_EOF
@@ -1168,7 +1168,7 @@ fi
 
     fun getBashrcContent(): String = """
 # ============================================================
-# DEVBOX | Custom Bash Environment v5
+# DEVBOX | Custom Bash Environment v6
 # Ubuntu 24.04 LTS ARM64
 # ============================================================
 
@@ -1373,15 +1373,15 @@ devbox_banner() {
 
     printf '\n'
     printf '  %b┌──────────────────────────────────────────┐%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
-    printf '  %b│%b  %bDEVBOX%b  %b/ DEVELOPER ENVIRONMENT%b      %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" "${'$'}CLR_WHITE" "${'$'}CLR_RESET" "${'$'}CLR_GRAY" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
+    printf '  %b│%b  %bDEVBOX%b  %b/ DEVELOPER ENVIRONMENT%b         %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" "${'$'}CLR_WHITE" "${'$'}CLR_RESET" "${'$'}CLR_GRAY" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
     printf '  %b├──────────────────────────────────────────┤%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
-    printf '  %b│%b  %-12s %b%-27.27s%b %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" 'SYSTEM' "${'$'}CLR_CYAN" "${'$'}os_name" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
-    printf '  %b│%b  %-12s %b%-27.27s%b %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" 'ARCH' "${'$'}CLR_GREEN" "${'$'}arch" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
-    printf '  %b│%b  %-12s %b%-27.27s%b %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" 'USER' "${'$'}CLR_YELLOW" "${'$'}host_user" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
-    printf '  %b│%b  %-12s %b%-27.27s%b %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" 'KERNEL' "${'$'}CLR_GRAY" "${'$'}kernel" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
-    printf '  %b│%b  %-12s %b%-27.27s%b %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" 'WORKSPACE' "${'$'}CLR_CYAN" '~/projects' "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
+    printf '  %b│%b  %-12s %b%-26.26s%b %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" 'SYSTEM' "${'$'}CLR_CYAN" "${'$'}os_name" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
+    printf '  %b│%b  %-12s %b%-26.26s%b %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" 'ARCH' "${'$'}CLR_GREEN" "${'$'}arch" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
+    printf '  %b│%b  %-12s %b%-26.26s%b %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" 'USER' "${'$'}CLR_YELLOW" "${'$'}host_user" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
+    printf '  %b│%b  %-12s %b%-26.26s%b %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" 'KERNEL' "${'$'}CLR_GRAY" "${'$'}kernel" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
+    printf '  %b│%b  %-12s %b%-26.26s%b %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" 'WORKSPACE' "${'$'}CLR_CYAN" '~/projects' "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
     printf '  %b├──────────────────────────────────────────┤%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
-    printf '  %b│%b  %bll%b files  %b|%b  %bprojects%b  %b|%b  %bstorage%b  %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" "${'$'}CLR_YELLOW" "${'$'}CLR_RESET" "${'$'}CLR_GRAY" "${'$'}CLR_RESET" "${'$'}CLR_YELLOW" "${'$'}CLR_RESET" "${'$'}CLR_GRAY" "${'$'}CLR_RESET" "${'$'}CLR_YELLOW" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
+    printf '  %b│%b  %bll%b files  %b|%b  %bprojects%b  %b|%b  %bstorage%b       %b│%b\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET" "${'$'}CLR_YELLOW" "${'$'}CLR_RESET" "${'$'}CLR_GRAY" "${'$'}CLR_RESET" "${'$'}CLR_YELLOW" "${'$'}CLR_RESET" "${'$'}CLR_GRAY" "${'$'}CLR_RESET" "${'$'}CLR_YELLOW" "${'$'}CLR_RESET" "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
     printf '  %b└──────────────────────────────────────────┘%b\n\n' "${'$'}CLR_PANEL" "${'$'}CLR_RESET"
 }
 

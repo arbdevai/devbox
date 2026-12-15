@@ -1,11 +1,11 @@
 # STATE - DevBox Workstation
 
 ## Status Sesi Saat Ini
-- **Fase**: Rilis v1.2.38 Berhasil Dipublikasikan (CI Build & Release Sukses)
-- **Versi Terpasang/Rilis**: v1.2.38 (versionCode 10238)
+- **Fase**: Rilis v1.2.41 - Banner MOTD seragam 46 kolom (template .bashrc v6)
+- **Versi Terpasang/Rilis**: v1.2.41 (versionCode 10241)
 - **Device Mode**: Root Native (Chroot ARM64)
-- **CI Runner**: GitHub Actions Run ID `42400202679` (Sukses 3m 16s)
-- **Release URL**: https://github.com/arbdevai/devbox/releases/tag/v1.2.38
+- **CI Runner**: GitHub Actions (run rilis v1.2.41 dipantau setelah push; run sukses terakhir tercatat v1.2.38 Run ID `42400202679`)
+- **Release URL**: https://github.com/arbdevai/devbox/releases/tag/v1.2.41
 
 ## Rekapitulasi Solusi & Eksekusi
 1. [x] **OSC 52 Clipboard Synchronization**: Mengaktifkan `vterm_state_set_selection_callbacks` di `devbox_vterm_jni.c`, `NativeVTerm.kt`, dan `TerminalGridBuffer.kt`. Menyinkronkan clipboard langsung ke `ClipboardManager` Android via `DevBoxApplication.instance`.
@@ -15,3 +15,6 @@
 5. [x] **Ukuran Buffer OSC 52**: Menaikkan `MAX_OSC_LEN` dari 4KB ke 256KB agar tidak terpotong saat menyalin kode berukuran besar.
 6. [x] **Pemulihan imePadding**: Menjaga dock Extra Keys (CTRL, ALT, MIC) tetap melayang di atas keyboard virtual.
 7. [x] **Force 80 Columns**: Anti-fallback chart visual AGY.
+8. [x] **v1.2.39**: Fix mouse tracking stuck after Ctrl+C in AI CLI.
+9. [x] **v1.2.40**: Fix alt-screen transition state and DEC 2026 flush watchdog.
+10. [x] **Banner MOTD 46 Kolom (v1.2.41)**: Semua baris panel `devbox_banner` di `ChrootManager.kt` diseragamkan tepat 46 kolom (sebelumnya border 46, header 43, data 47, nav 41); template `.bashrc` naik v5 ke v6 termasuk kondisi rewrite agar `.bashrc` lama di HP ikut terganti.
