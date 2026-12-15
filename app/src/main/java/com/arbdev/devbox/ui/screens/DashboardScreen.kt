@@ -873,6 +873,11 @@ fun DashboardScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        // File Manager & MCP (server bawaan, default mati)
+        FileManagerSection()
+
+        Spacer(modifier = Modifier.height(24.dp))
+
         // Danger Zone / Power Actions
         Text(
             text = "System & Power",

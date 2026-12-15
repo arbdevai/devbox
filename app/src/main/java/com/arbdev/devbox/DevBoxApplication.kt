@@ -28,6 +28,9 @@ class DevBoxApplication : Application() {
         // Engine terminal (:terminal-engine) menerima backend host di sini,
         // sebelum sesi pertama bisa dibuat dari Activity/Service mana pun.
         com.arbdev.devbox.terminal.TerminalSessionManager.installBackend(DevBoxTerminalBackend)
+        // File manager: muat token saja, server tetap mati sampai dinyalakan dari UI.
+        com.arbdev.devbox.data.ChrootManager.init(this)
+        com.arbdev.devbox.fileserver.FileServerManager.init(this)
         try {
             startKoin {
                 androidLogger(Level.ERROR)

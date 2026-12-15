@@ -25,3 +25,11 @@ DevBox dirancang untuk menjadi lingkungan kerja profesional AI-first (Antigravit
   3. **Layout Shift Fix**: Perbaikan murni struktur modifier Jetpack Compose (`WindowInsets` decoupling).
   4. **Chart Fallback Fix**: Implementasi mode Virtual PTY Columns (80 Cols Guarantee) dengan Compose `horizontalScroll` yang sudah ada di kanvas.
   5. **Editor Fix**: Konfigurasi environment shell Linux di `ChrootManager.kt` dan symlink biner `/usr/bin/micro`.
+
+## 5. File Manager & MCP Bawaan (v1.2.43)
+Server file bawaan app di `app/src/main/java/com/arbdev/devbox/fileserver/`
+(ServerSocket platform, 0 dependensi baru), default mati, bind
+127.0.0.1:18080, HTTPS lewat tunnel Cloudflare user. Token wajib untuk
+semua endpoint API + MCP, cakupan hanya `home/coder` rootfs aktif dengan
+canonical-path guard anti-traversal/symlink. Web UI penuh + MCP JSON-RPC
+subset file. Spesifikasi lengkap: `docs/FILE_MANAGER_MCP.md`.
