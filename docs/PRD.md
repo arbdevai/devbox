@@ -5,7 +5,7 @@ DevBox adalah mobile developer workstation berbasis Android modern yang memanfaa
 DevBox dirancang untuk menjadi lingkungan kerja profesional AI-first (Antigravity CLI / agy, Claude Code, Code-Server Web IDE), bukan sekadar emulator terminal biasa atau tiruan Termux.
 
 ## 2. Aturan Emas Arsitektur & UI
-1. **Single Source of Truth**: 99% logika UI Jetpack Compose, native C engine (libvterm + Kitty graphics), dan State Management berada di `app/src/main/`.
+1. **Single Source of Truth**: Logika UI Jetpack Compose dan State Management app berada di `app/src/main/`; engine terminal (native C libvterm + Kitty graphics, grid buffer, sesi PTY, input view, tema) berada di modul Gradle standalone `:terminal-engine` (`terminal-engine/src/main/`, sejak v1.2.42) dan hanya berbicara ke app lewat interface `TerminalBackend`/`PtySession` — engine tidak boleh import `ChrootManager`/`FlavorConfig`/`DevBoxApplication`/`AppLogger`. Implementasi host-nya `DevBoxTerminalBackend` di app.
 2. **True Neutral / OLED Aesthetic**: Tema visual berpatokan pada skala netral murni (#000000, #121212, #141414, #1C1E1B) tanpa template Tailwind/SaaS hitam kebiruan (#0F172A).
 3. **Zero Accidental Pinch-Zoom**: Ukuran font dikontrol penuh secara presisi dan persisten melalui menu toolbar dan tombol preset (Normal 12.0sp dan Compact 8.0sp) untuk mencegah senggolan telapak tangan.
 4. **Direct GPU Rendering**: Kanvas terminal monospaced matriks Skia GPU (`nativeCanvas.drawText` / `drawRect`) dengan viewport culling dan zero-GC allocation.

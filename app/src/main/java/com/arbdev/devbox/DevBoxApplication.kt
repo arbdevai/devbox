@@ -1,6 +1,7 @@
 package com.arbdev.devbox
 
 import android.app.Application
+import com.arbdev.devbox.backend.DevBoxTerminalBackend
 import com.arbdev.devbox.backend.backendModule
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
@@ -24,6 +25,9 @@ class DevBoxApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Engine terminal (:terminal-engine) menerima backend host di sini,
+        // sebelum sesi pertama bisa dibuat dari Activity/Service mana pun.
+        com.arbdev.devbox.terminal.TerminalSessionManager.installBackend(DevBoxTerminalBackend)
         try {
             startKoin {
                 androidLogger(Level.ERROR)

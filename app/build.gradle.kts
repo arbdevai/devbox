@@ -13,8 +13,8 @@ android {
         applicationId = "com.arbdev.devbox"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10241
-        versionName = "1.2.41"
+        versionCode = 10242
+        versionName = "1.2.42"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -39,13 +39,6 @@ android {
             applicationIdSuffix = ".noroot"
             targetSdk = 28
             manifestPlaceholders["appLabel"] = "DevBox (No-Root)"
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
         }
     }
 
@@ -103,6 +96,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":terminal-engine"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

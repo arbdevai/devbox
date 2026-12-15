@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "DevBox"
 include(":app")
+include(":terminal-engine")

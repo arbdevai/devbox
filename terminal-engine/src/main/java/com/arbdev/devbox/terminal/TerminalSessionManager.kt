@@ -8,25 +8,24 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.arbdev.devbox.data.ChrootManager
-import com.arbdev.devbox.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * Sesi Terminal Native murni Kotlin berbasis Linux PTY (/usr/bin/script).
- * Tanpa library C/JNI luar, tanpa ketergantungan Termux, zero input latency.
+ * Sesi terminal engine :terminal-engine. Render libvterm via NativeVTerm,
+ * proses PTY lahir lewat [TerminalBackend] host (chroot/PRoot di app),
+ * tanpa ketergantungan langsung ke ChrootManager/FlavorConfig.
  */
 class NativeTerminalSession(
     val id: String = java.util.UUID.randomUUID().toString(),
-    initialName: String = "Sesi 1"
+    initialName: String = "Sesi 1",
+    private val backend: TerminalBackend = TerminalSessionManager.requireBackend()
 ) {
     var name by mutableStateOf(initialName)
     var isCustomName by mutableStateOf(false)
@@ -39,6 +38,7 @@ class NativeTerminalSession(
     val buffer = TerminalGridBuffer(maxCols = 80, maxRows = 30)
 
     private var process: Process? = null
+    private var ptySession: PtySession? = null
     @Volatile
     private var outputStream: OutputStream? = null
     @Volatile
@@ -57,6 +57,7 @@ class NativeTerminalSession(
     var onBell: (() -> Unit)? = null
 
     init {
+        buffer.rootfsPathProvider = { backend.activeRootfs }
         buffer.onTitleChanged = { title ->
             mainHandler.post {
                 currentTitle = title
@@ -91,52 +92,27 @@ class NativeTerminalSession(
         }
         buffer.onOpenUrl = { url ->
             mainHandler.post {
-                ChrootManager.openUrlInAndroidBrowser(url)
+                backend.openUrl(url)
             }
         }
         buffer.onNotify = { title, msg ->
             mainHandler.post {
-                ChrootManager.postBridgeNotification(title, msg)
+                backend.notify(title, msg)
             }
         }
         buffer.onClipboardCopy = { text ->
             mainHandler.post {
                 TerminalSessionManager.addToClipboardHistory(text)
-                try {
-                    val app = com.arbdev.devbox.DevBoxApplication.instance
-                    val cm = app.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("DevBox", text))
-                } catch (_: Exception) {}
+                backend.copyToClipboard(text)
                 onClipboardCopy?.invoke(text)
             }
         }
         buffer.onClipboardRequest = {
-            try {
-                val app = com.arbdev.devbox.DevBoxApplication.instance
-                val cm = app.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                cm?.primaryClip?.getItemAt(0)?.text?.toString() ?: onClipboardRequest?.invoke()
-            } catch (_: Exception) {
-                onClipboardRequest?.invoke()
-            }
+            backend.readClipboard() ?: onClipboardRequest?.invoke()
         }
         buffer.onBell = {
             mainHandler.post {
-                try {
-                    val app = com.arbdev.devbox.DevBoxApplication.instance
-                    val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                        val vm = app.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager
-                        vm?.defaultVibrator
-                    } else {
-                        @Suppress("DEPRECATION")
-                        app.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
-                    }
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                        vibrator?.vibrate(android.os.VibrationEffect.createOneShot(45, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
-                    } else {
-                        @Suppress("DEPRECATION")
-                        vibrator?.vibrate(45)
-                    }
-                } catch (_: Exception) {}
+                backend.vibrateBell()
                 onBell?.invoke()
             }
         }
@@ -175,11 +151,11 @@ class NativeTerminalSession(
 
         sessionScope.launch(Dispatchers.IO) {
             try {
-                val targetRootfs = ChrootManager.activeRootfs
-                AppLogger.i("NativeTerminal", "Meluncurkan sesi terminal [$name] di $targetRootfs [${com.arbdev.devbox.FlavorConfig.FLAVOR_NAME}]")
+                val targetRootfs = backend.activeRootfs
+                backend.logInfo("NativeTerminal", "Meluncurkan sesi terminal [$name] di $targetRootfs [${backend.displayName}]")
 
                 // Pastikan lingkungan user coder, passwordless sudo, direktori ~/projects, dan .bashrc modern siap
-                ChrootManager.ensureEnvironmentReadySync(targetRootfs)
+                backend.ensureReadySync(targetRootfs)
 
                 // Menggunakan /usr/bin/script untuk mengalokasikan PTY sejati tanpa JNI,
                 // dan menjalankan login shell interaktif dengan privilege root dan environment user coder.
@@ -191,15 +167,17 @@ class NativeTerminalSession(
                 lastCols = initCols
                 buffer.resize(initCols, initRows)
 
-                val proc = ChrootManager.startTerminalProcess(id, targetRootfs, initCols, initRows)
+                val pty = backend.start(id, targetRootfs, initCols, initRows)
+                ptySession = pty
+                val proc = pty.process
                 process = proc
-                outputStream = proc.outputStream
-                inputStream = proc.inputStream
+                outputStream = pty.outputStream
+                inputStream = pty.inputStream
                 synchronized(initLock) {
                     isInitializing = false
                 }
 
-                AppLogger.i("NativeTerminal", "Sesi [$name] aktif (PID terhubung, PTY siap, SID: $id)")
+                backend.logInfo("NativeTerminal", "Sesi [$name] aktif (PID terhubung, PTY siap, SID: $id)")
 
                 // Pantau port web server lokal aktif secara ringan tanpa SELinux denial (/proc/net/tcp & /data/local/... tidak diakses dari untrusted_app)
                 processMonitorJob?.cancel()
@@ -248,12 +226,12 @@ class NativeTerminalSession(
                                 try {
                                     buffer.write(byteBuffer, 0, count)
                                 } catch (t: Throwable) {
-                                    AppLogger.e("NativeTerminal", "Error parser ANSI pada sesi [$name]: ${t.message}", t)
+                                    backend.logError("NativeTerminal", "Error parser ANSI pada sesi [$name]: ${t.message}", t)
                                 }
                             }
                         }
                     } catch (e: Exception) {
-                        AppLogger.w("NativeTerminal", "Stream pembaca sesi [$name] terputus: ${e.message}")
+                        backend.logWarn("NativeTerminal", "Stream pembaca sesi [$name] terputus: ${e.message}")
                     } finally {
                         val exitCode = try {
                             proc.waitFor(400, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -272,19 +250,18 @@ class NativeTerminalSession(
                             isAgentRunning = false
                             if (exitCode != 0) {
                                 val outSnippet = initialOutput.toString().trim()
-                                val debugFile = File(targetRootfs).parentFile?.let { File(it, "proot_debug.log") }
-                                val debugText = if (debugFile != null && debugFile.exists()) debugFile.readText().trim() else ""
+                                val debugText = backend.readDebugLog(targetRootfs)
                                 if (debugText.isNotEmpty()) {
-                                    AppLogger.e("NativeTerminal", "Stderr PRoot:\n$debugText")
+                                    backend.logError("NativeTerminal", "Stderr PRoot:\n$debugText")
                                 }
                                 if (outSnippet.isNotEmpty()) {
-                                    AppLogger.e("NativeTerminal", "Sesi [$name] keluar (exit code: $exitCode). Output:\n$outSnippet")
+                                    backend.logError("NativeTerminal", "Sesi [$name] keluar (exit code: $exitCode). Output:\n$outSnippet")
                                 } else if (debugText.isNotEmpty()) {
-                                    AppLogger.e("NativeTerminal", "Sesi [$name] keluar (exit code: $exitCode). Stderr PRoot:\n$debugText")
+                                    backend.logError("NativeTerminal", "Sesi [$name] keluar (exit code: $exitCode). Stderr PRoot:\n$debugText")
                                     val errBytes = "\r\n[DevBox PRoot Stderr]:\r\n$debugText\r\n".toByteArray(Charsets.UTF_8)
                                     try { buffer.write(errBytes, 0, errBytes.size) } catch (_: Throwable) {}
                                 } else {
-                                    AppLogger.e("NativeTerminal", "Sesi [$name] keluar (exit code: $exitCode, stream output kosong)")
+                                    backend.logError("NativeTerminal", "Sesi [$name] keluar (exit code: $exitCode, stream output kosong)")
                                 }
                                 sessionScope.launch(Dispatchers.IO) {
                                     try {
@@ -296,12 +273,12 @@ class NativeTerminalSession(
                                             l.contains("linker") || l.contains("crash") || l.contains("tombstone")
                                         }.takeLast(15)
                                         if (lines.isNotEmpty()) {
-                                            AppLogger.e("NativeTerminal", "Logcat sistem saat exit:\n" + lines.joinToString("\n"))
+                                            backend.logError("NativeTerminal", "Logcat sistem saat exit:\n" + lines.joinToString("\n"))
                                         }
                                     } catch (_: Exception) {}
                                 }
                             } else {
-                                AppLogger.i("NativeTerminal", "Sesi [$name] telah selesai (exit code: 0)")
+                                backend.logInfo("NativeTerminal", "Sesi [$name] telah selesai (exit code: 0)")
                             }
                         }
                     }
@@ -310,7 +287,7 @@ class NativeTerminalSession(
                 synchronized(initLock) {
                     isInitializing = false
                 }
-                AppLogger.e("NativeTerminal", "Gagal memulai sesi PTY [$name]: ${e.message}", e)
+                backend.logError("NativeTerminal", "Gagal memulai sesi PTY [$name]: ${e.message}", e)
                 mainHandler.post {
                     isRunning = false
                 }
@@ -329,7 +306,7 @@ class NativeTerminalSession(
             if (now - lastProcessStartTime < 3000L) {
                 return
             }
-            AppLogger.w("NativeTerminal", "Sesi [$name] mati/terputus. Meluncurkan ulang sesi...")
+            backend.logWarn("NativeTerminal", "Sesi [$name] mati/terputus. Meluncurkan ulang sesi...")
             initializeProcess()
         }
         sessionScope.launch(Dispatchers.IO) {
@@ -344,7 +321,7 @@ class NativeTerminalSession(
                 out.write(bytes)
                 out.flush()
             } catch (e: Exception) {
-                AppLogger.e("NativeTerminal", "Gagal kirim teks ke [$name]: ${e.message}")
+                backend.logError("NativeTerminal", "Gagal kirim teks ke [$name]: ${e.message}")
             }
         }
     }
@@ -355,7 +332,7 @@ class NativeTerminalSession(
             if (now - lastProcessStartTime < 3000L) {
                 return
             }
-            AppLogger.w("NativeTerminal", "Sesi [$name] mati/terputus. Meluncurkan ulang sesi...")
+            backend.logWarn("NativeTerminal", "Sesi [$name] mati/terputus. Meluncurkan ulang sesi...")
             initializeProcess()
         }
         sessionScope.launch(Dispatchers.IO) {
@@ -369,7 +346,7 @@ class NativeTerminalSession(
                 out.write(bytes)
                 out.flush()
             } catch (e: Exception) {
-                AppLogger.e("NativeTerminal", "Gagal kirim bytes ke [$name]: ${e.message}")
+                backend.logError("NativeTerminal", "Gagal kirim bytes ke [$name]: ${e.message}")
             }
         }
     }
@@ -412,7 +389,7 @@ class NativeTerminalSession(
         lastCols = cols
         lastRows = rows
         buffer.resize(cols, rows)
-        val targetRootfs = ChrootManager.activeRootfs
+        val targetRootfs = backend.activeRootfs
         val sessionId = id
 
         // Debounce: 120ms saat pinch zoom font, atau 0ms (instan murni via libsu persistent shell) saat keyboard buka/tutup
@@ -423,7 +400,7 @@ class NativeTerminalSession(
                 delay(debounceMs)
             }
             try {
-                ChrootManager.updateTerminalWindowSize(sessionId, process, cols, rows, targetRootfs)
+                backend.resize(sessionId, ptySession, cols, rows, targetRootfs)
             } catch (_: Exception) {}
         }
     }
@@ -477,12 +454,12 @@ class NativeTerminalSession(
         readerJob?.cancel()
         processMonitorJob?.cancel()
         val sessionId = id
-        val targetRootfs = ChrootManager.activeRootfs
+        val targetRootfs = backend.activeRootfs
         val spawnedPid = getProcessPid()
 
         // Matikan seluruh pohon proses turunan di dalam container secara langsung
         try {
-            ChrootManager.terminateSession(sessionId, targetRootfs)
+            backend.terminate(sessionId, targetRootfs)
         } catch (_: Exception) {}
 
         if (spawnedPid != null && spawnedPid > 1) {
@@ -519,6 +496,17 @@ class NativeTerminalSession(
 }
 
 object TerminalSessionManager {
+    @Volatile
+    private var installedBackend: TerminalBackend? = null
+
+    /** Pasang backend host; wajib sebelum sesi pertama dibuat (di Application.onCreate). */
+    fun installBackend(backend: TerminalBackend) {
+        installedBackend = backend
+    }
+
+    fun requireBackend(): TerminalBackend = installedBackend
+        ?: error("TerminalBackend belum dipasang: panggil TerminalSessionManager.installBackend() di Application.onCreate")
+
     private val managerScope = CoroutineScope(Dispatchers.IO + Job())
     val sessions = mutableStateListOf<NativeTerminalSession>()
     val activeIndex = mutableIntStateOf(0)
@@ -567,7 +555,7 @@ object TerminalSessionManager {
         val activePids = sessions.mapNotNull { it.getProcessPid() }
         // Bersihkan sesi mati di /tmp agar alokasi PTY tidak bertabrakan saat multi-sesi
         managerScope.launch {
-            com.arbdev.devbox.data.ChrootManager.cleanDeadTmpSessions(activeIds, activePids)
+            requireBackend().cleanupDeadSessions(activeIds, activePids)
         }
         val sessionNumber = sessions.size + 1
         val name = customName ?: "Sesi $sessionNumber"
@@ -594,7 +582,7 @@ object TerminalSessionManager {
                 sessionToClose.finish()
                 val activeIds = sessions.map { it.id }
                 val activePids = sessions.mapNotNull { it.getProcessPid() }
-                com.arbdev.devbox.data.ChrootManager.cleanDeadTmpSessions(activeIds, activePids)
+                requireBackend().cleanupDeadSessions(activeIds, activePids)
             }
         }
     }

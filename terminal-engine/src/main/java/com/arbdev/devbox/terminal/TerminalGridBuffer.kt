@@ -130,6 +130,10 @@ class TerminalGridBuffer(
     var onOpenUrl: ((String) -> Unit)? = null
     var onNotify: ((String, String) -> Unit)? = null
 
+    // Rootfs host untuk resolve path file Kitty Graphics (medium 'f'/'t').
+    // Di-inject sesi dari TerminalBackend; engine tidak mengenal ChrootManager.
+    var rootfsPathProvider: (() -> String)? = null
+
     // Terminal Theme & Dynamic Color System
     var currentTheme: TerminalTheme = TerminalTheme.DevBoxEmerald
         private set
@@ -788,7 +792,11 @@ class TerminalGridBuffer(
 
     private fun resolveRootfsPath(filePath: String): java.io.File? {
         return try {
-            val rootfs = com.arbdev.devbox.data.ChrootManager.activeRootfs
+            val rootfs = rootfsPathProvider?.invoke()
+            if (rootfs.isNullOrBlank()) {
+                val direct = java.io.File(filePath)
+                return if (direct.exists()) direct else null
+            }
             val clean = if (filePath.startsWith("/")) filePath.substring(1) else filePath
             val target = java.io.File(rootfs, clean)
             if (target.exists()) {
